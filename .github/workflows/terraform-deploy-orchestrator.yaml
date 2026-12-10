@@ -58,7 +58,7 @@ on:
 permissions: {}
 
 env:
-  TF_ROOT_DIR: "modules"
+  TF_ROOT_DIR: "."
   TF_INPUTS_DIR: "terraform-inputs" # Change to "terraform inputs" if folder has a space
 
 jobs:
@@ -126,7 +126,12 @@ jobs:
               touched = set()
               root_changed = False
               for f in diff:
-                  if f.startswith(f"{tf_root_dir}/") or f == ".terraform-version":
+                  is_root_tf = (
+                      ("/" not in f and f.endswith(".tf"))
+                      if tf_root_dir == "."
+                      else f.startswith(f"{tf_root_dir}/")
+                  )
+                  if is_root_tf or f.startswith("modules/") or f == ".terraform-version":
                       root_changed = True
                   for env_name in order:
                       if f.startswith(f"{tf_inputs_dir}/{env_name}/"):
