@@ -188,7 +188,7 @@ jobs:
   # 2. SHIFT-LEFT STATIC CHECKS (RUNS ONCE BEFORE ANY ENVIRONMENT)
   # ===========================================================================
   static_checks:
-    name: Format, Validate & IaC Security Checks
+    name: Format, Validate, Lint & Security Checks
     needs: [prepare]
     runs-on: ubuntu-latest
     permissions:
@@ -196,13 +196,22 @@ jobs:
 
     steps:
       - name: Checkout target ref
-        uses: actions/checkout@v7 # Pin to full commit SHA in production
+        uses: actions/checkout@v7 # Pin to full 40-char commit SHA in production
         with:
           ref: ${{ needs.prepare.outputs.target_ref }}
           persist-credentials: false
 
+      - name: Run Trivy IaC & secret scan
+        uses: aquasecurity/trivy-action@v0.36.0 # Pin to full 40-char commit SHA in production
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: misconfig,secret
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+
       - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v4 # Pin to full commit SHA in production
+        uses: hashicorp/setup-terraform@v4 # Pin to full 40-char commit SHA in production
         with:
           terraform_version: ${{ needs.prepare.outputs.tf_version }}
           terraform_wrapper: false
@@ -216,13 +225,26 @@ jobs:
           terraform init -backend=false -input=false
           terraform validate
 
-      - name: Run Trivy IaC misconfiguration scan
-        uses: aquasecurity/trivy-action@v0.36.0 # Pin to full commit SHA in production
+      - name: Setup TFLint
+        uses: terraform-linters/setup-tflint@v6 # Pin to full 40-char commit SHA in production
         with:
-          scan-type: config
-          scan-ref: .
-          severity: HIGH,CRITICAL
-          exit-code: "1"
+          tflint_version: latest
+          cache: true
+
+      - name: Run TFLint (GCP ruleset)
+        working-directory: ${{ needs.prepare.outputs.tf_root_dir }}
+        run: |
+          tflint --init --config="${GITHUB_WORKSPACE}/.tflint.hcl"
+          tflint --recursive --config="${GITHUB_WORKSPACE}/.tflint.hcl"
+
+      - name: Run Checkov IaC scan
+        uses: bridgecrewio/checkov-action@v12 # Pin to full 40-char commit SHA in production
+        with:
+          directory: ${{ needs.prepare.outputs.tf_root_dir }}
+          framework: terraform
+          compact: true
+          quiet: true
+          soft_fail: false
 
   # ===========================================================================
   # 3. STAGE 1 — DEV (PLAN -> ISSUE APPROVAL -> APPLY -> CLEANUP)
