@@ -4,6 +4,7 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - "*.tf"
       - "modules/**"
       - "terraform-inputs/**"
       - ".terraform-version"
