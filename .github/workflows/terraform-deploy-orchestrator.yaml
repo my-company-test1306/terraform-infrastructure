@@ -7,7 +7,7 @@ on:
       - "modules/**"
       - "terraform-inputs/**"
       - ".terraform-version"
-      - ".github/workflows/terraform-deploy.yml"
+      - ".github/workflows/terraform-deploy-orchestrator.yaml"
       - ".github/workflows/terraform-env.yaml"
 
   workflow_dispatch:
