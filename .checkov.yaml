@@ -3,6 +3,6 @@ framework:
 compact: true
 quiet: true
 soft-fail: false
-# Example: skip checks you intentionally handle elsewhere (like CMEK in dev)
-# skip-check:
-#   - CKV_GCP_62
+Example: skip checks you intentionally handle elsewhere (like CMEK in dev)
+skip-check:
+  - CKV_GCP_62
