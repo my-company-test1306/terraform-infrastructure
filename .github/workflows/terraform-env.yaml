@@ -188,19 +188,20 @@ jobs:
             echo "</details>"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      # --- NEW: RESOLVED PLAN SECURITY GATES ---
-      - name: Export plan JSON for security scan
-        if: steps.plan.outputs.has_changes == 'true'
-        run: terraform show -json tfplan.bin > tfplan.json
-
+      # --- RESOLVED PLAN SECURITY GATES ---
       - name: Scan resolved plan with Trivy
         if: steps.plan.outputs.has_changes == 'true'
         uses: aquasecurity/trivy-action@v0.36.0 # Pin to full 40-char commit SHA in production
         with:
+          version: v0.77.0
           scan-type: config
-          scan-ref: ${{ inputs.tf_root_dir }}/tfplan.json
+          scan-ref: ${{ inputs.tf_root_dir }}/tfplan.bin
           severity: HIGH,CRITICAL
           exit-code: "1"
+
+      - name: Export plan JSON for Checkov scan
+        if: steps.plan.outputs.has_changes == 'true'
+        run: terraform show -json tfplan.bin > tfplan.json
 
       - name: Scan resolved plan with Checkov
         if: steps.plan.outputs.has_changes == 'true'
@@ -208,6 +209,7 @@ jobs:
         with:
           file: ${{ inputs.tf_root_dir }}/tfplan.json
           framework: terraform_plan
+          output_format: cli
           compact: true
           quiet: true
           soft_fail: ${{ inputs.env == 'dev' }} # Warn in dev, block stg & prod
@@ -215,7 +217,7 @@ jobs:
       - name: Remove local plan JSON
         if: always()
         run: rm -f tfplan.json
-      # --- END NEW ---
+      # --- END RESOLVED PLAN SECURITY GATES ---
 
       - name: Upload plan binary to GCS
         id: upload_plan
