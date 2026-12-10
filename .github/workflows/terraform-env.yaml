@@ -92,8 +92,8 @@ jobs:
         env:
           ENV_NAME: ${{ inputs.env }}
           WIF_PROVIDER_VAL: ${{ vars.WIF_PROVIDER }}
-          SA_VAL: ${{ inputs.env == 'dev' && vars.WIF_SERVICE_ACCOUNT_DEV || inputs.env == 'stg' && vars.WIF_SERVICE_ACCOUNT_STG || inputs.env == 'prod' && vars.WIF_SERVICE_ACCOUNT_PROD }}
-          PROJECT_VAL: ${{ inputs.env == 'dev' && vars.GCP_PROJECT_ID_DEV || inputs.env == 'stg' && vars.GCP_PROJECT_ID_STG || inputs.env == 'prod' && vars.GCP_PROJECT_ID_PROD }}
+          SA_VAL: ${{ vars.WIF_SERVICE_ACCOUNT }}
+          PROJECT_VAL: ${{ vars.GCP_PROJECT_ID }}
           BUCKET_OVERRIDE: ${{ vars.TF_STATE_BUCKET }}
         run: |
           [ -n "${WIF_PROVIDER_VAL}" ] || { echo "::error::Missing WIF_PROVIDER"; exit 1; }
@@ -221,8 +221,8 @@ jobs:
         id: cfg
         env:
           ENV_NAME: ${{ inputs.env }}
-          APPROVERS_VAL: ${{ vars[format('APPROVERS_{0}', inputs.env)] }}
-          PROJECT_VAL: ${{ vars[format('GCP_PROJECT_ID_{0}', inputs.env)] }}
+          APPROVERS_VAL: ${{ vars.APPROVERS }}
+          PROJECT_VAL: ${{ vars.GCP_PROJECT_ID }}
           STATE_BUCKET: ${{ needs.plan.outputs.state_bucket }}
           PLAN_B64: ${{ needs.plan.outputs.plan_summary_b64 }}
           RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
