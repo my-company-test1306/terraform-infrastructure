@@ -1,16 +1,6 @@
 name: Terraform Deployment Pipeline
 
 on:
-  pull_request:
-    branches: [main]
-    paths:
-      - "*.tf"
-      - "modules/**"
-      - "terraform-inputs/**"
-      - ".terraform-version"
-      - ".github/workflows/terraform-deploy-orchestrator.yaml"
-      - ".github/workflows/terraform-env.yaml"
-
   workflow_dispatch:
     inputs:
       start_env:
@@ -82,18 +72,16 @@ jobs:
 
     steps:
       - name: Checkout target ref
-        uses: actions/checkout@v7 # Pin to full 40-char commit SHA in production
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.branch || '' }}
+          ref: ${{ inputs.branch }}
           fetch-depth: 0
           persist-credentials: false
 
       - name: Resolve environment range and enforce guardrails
         id: calc
         env:
-          EVENT_NAME: ${{ github.event_name }}
           GITHUB_REF_VAL: ${{ github.ref }}
-          BASE_REF: ${{ github.base_ref }}
           INPUT_START_ENV: ${{ inputs.start_env }}
           INPUT_END_ENV: ${{ inputs.end_env }}
           INPUT_ACTION: ${{ inputs.action }}
@@ -104,7 +92,6 @@ jobs:
           import os, pathlib, subprocess, sys
 
           order = ["dev", "stg", "prod"]
-          event = os.environ["EVENT_NAME"]
           git_ref = os.environ["GITHUB_REF_VAL"]
           tf_root_dir = os.environ["TF_ROOT_DIR"].strip("/")
           tf_inputs_dir = os.environ["TF_INPUTS_DIR"].strip("/")
@@ -114,59 +101,31 @@ jobs:
           if not pathlib.Path(tf_inputs_dir).is_dir():
               sys.exit(f"Inputs directory not found: {tf_inputs_dir}")
 
-          if event == "pull_request":
-              action = "plan"
-              target_ref = ""
-              base_ref = os.environ.get("BASE_REF", "main")
-              diff = subprocess.check_output(
-                  ["git", "diff", "--name-only", f"origin/{base_ref}...HEAD"],
-                  text=True,
-              ).splitlines()
+          start_env = os.environ["INPUT_START_ENV"]
+          end_env = os.environ["INPUT_END_ENV"]
+          action = os.environ["INPUT_ACTION"]
+          input_branch = os.environ["INPUT_BRANCH"].strip()
+          confirm_prod = os.environ.get("INPUT_CONFIRM_PROD", "").strip()
 
-              touched = set()
-              root_changed = False
-              for f in diff:
-                  is_root_tf = (
-                      ("/" not in f and f.endswith(".tf"))
-                      if tf_root_dir == "."
-                      else f.startswith(f"{tf_root_dir}/")
+          si, ei = order.index(start_env), order.index(end_env)
+          if si > ei:
+              sys.exit(f"Invalid range: start_env '{start_env}' is after end_env '{end_env}'.")
+          selected = order[si : ei + 1]
+
+          if action == "apply":
+              if git_ref != "refs/heads/main" or input_branch != "main":
+                  sys.exit(
+                      "Guardrail blocked apply: dispatch from 'main' with branch='main'."
                   )
-                  if is_root_tf or f.startswith("modules/") or f == ".terraform-version":
-                      root_changed = True
-                  for env_name in order:
-                      if f.startswith(f"{tf_inputs_dir}/{env_name}/"):
-                          touched.add(env_name)
+              if "prod" in selected and confirm_prod != "APPLY-PROD":
+                  sys.exit(
+                      "Guardrail blocked prod apply: set confirm_prod_apply to 'APPLY-PROD'."
+                  )
 
-              # Change touched.add("dev") to touched.update(order) once stg/prod are active
-              if root_changed or not touched:
-                  touched.add("dev")
-              selected = [e for e in order if e in touched]
-          else:
-              start_env = os.environ["INPUT_START_ENV"]
-              end_env = os.environ["INPUT_END_ENV"]
-              action = os.environ["INPUT_ACTION"]
-              input_branch = os.environ["INPUT_BRANCH"].strip()
-              confirm_prod = os.environ.get("INPUT_CONFIRM_PROD", "").strip()
-
-              si, ei = order.index(start_env), order.index(end_env)
-              if si > ei:
-                  sys.exit(f"Invalid range: start_env '{start_env}' is after end_env '{end_env}'.")
-              selected = order[si : ei + 1]
-
-              if action == "apply":
-                  if git_ref != "refs/heads/main" or input_branch != "main":
-                      sys.exit(
-                          "Guardrail blocked apply: dispatch from 'main' with branch='main'."
-                      )
-                  if "prod" in selected and confirm_prod != "APPLY-PROD":
-                      sys.exit(
-                          "Guardrail blocked prod apply: set confirm_prod_apply to 'APPLY-PROD'."
-                      )
-
-              # Pin inputs.branch to an immutable 40-char commit SHA across all downstream jobs
-              target_ref = subprocess.check_output(
-                  ["git", "rev-parse", "HEAD"], text=True
-              ).strip()
+          # Pin inputs.branch to an immutable 40-char commit SHA across all downstream jobs
+          target_ref = subprocess.check_output(
+              ["git", "rev-parse", "HEAD"], text=True
+          ).strip()
 
           for env_name in selected:
               env_path = pathlib.Path(tf_inputs_dir) / env_name
@@ -186,8 +145,7 @@ jobs:
               out.write(f"tf_root_dir={tf_root_dir}\n")
               out.write(f"tf_inputs_dir={tf_inputs_dir}\n")
 
-          ref_display = target_ref or "PR merge commit"
-          print(f"Promotion Sequence: {' -> '.join(selected)} | Action: {action} | Ref: {ref_display} | TF: {tf_version}")
+          print(f"Promotion Sequence: {' -> '.join(selected)} | Action: {action} | Ref: {target_ref} | TF: {tf_version}")
           PY
 
   # ===========================================================================
@@ -202,13 +160,13 @@ jobs:
 
     steps:
       - name: Checkout target ref
-        uses: actions/checkout@v7 # Pin to full 40-char commit SHA in production
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.prepare.outputs.target_ref }}
           persist-credentials: false
 
       - name: Run Trivy IaC & secret scan
-        uses: aquasecurity/trivy-action@v0.36.0 # Pin to full 40-char commit SHA in production
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           version: v0.77.0
           scan-type: fs
@@ -218,7 +176,7 @@ jobs:
           exit-code: "1"
 
       - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v4 # Pin to full 40-char commit SHA in production
+        uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4
         with:
           terraform_version: ${{ needs.prepare.outputs.tf_version }}
           terraform_wrapper: false
@@ -235,9 +193,9 @@ jobs:
           terraform validate
 
       - name: Setup TFLint
-        uses: terraform-linters/setup-tflint@v6 # Pin to full 40-char commit SHA in production
+        uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6
         with:
-          tflint_version: latest
+          tflint_version: v0.66.0
           cache: true
 
       - name: Run TFLint (GCP ruleset)
@@ -249,7 +207,7 @@ jobs:
           tflint --recursive --config="${GITHUB_WORKSPACE}/.tflint.hcl"
 
       - name: Run Checkov IaC scan
-        uses: bridgecrewio/checkov-action@v12 # Pin to full 40-char commit SHA in production
+        uses: bridgecrewio/checkov-action@fbad74212186c2f7e34d7c9ca11520926da12d14 # v12
         with:
           directory: ${{ needs.prepare.outputs.tf_root_dir }}
           framework: terraform
