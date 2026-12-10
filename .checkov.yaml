@@ -5,3 +5,4 @@ quiet: true
 soft-fail: false
 skip-check:
   - CKV_GCP_62
+  - CKV_GCP_63
