@@ -309,8 +309,8 @@ jobs:
         uses: google-github-actions/auth@v3 # Pin to full commit SHA in production
         with:
           workload_identity_provider: ${{ vars.WIF_PROVIDER }}
-          service_account: ${{ vars[format('WIF_SERVICE_ACCOUNT_{0}', inputs.env)] }}
-          project_id: ${{ vars[format('GCP_PROJECT_ID_{0}', inputs.env)] }}
+          service_account: ${{ vars.WIF_SERVICE_ACCOUNT }}
+          project_id: ${{ vars.GCP_PROJECT_ID }}
 
       - name: Set up Cloud SDK
         uses: google-github-actions/setup-gcloud@v3 # Pin to full commit SHA in production
