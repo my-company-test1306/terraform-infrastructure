@@ -93,7 +93,7 @@ jobs:
           ENV_NAME: ${{ inputs.env }}
           WIF_PROVIDER_VAL: ${{ vars.WIF_PROVIDER }}
           SA_VAL: ${{ inputs.env == 'dev' && vars.WIF_SERVICE_ACCOUNT_DEV || inputs.env == 'stg' && vars.WIF_SERVICE_ACCOUNT_STG || inputs.env == 'prod' && vars.WIF_SERVICE_ACCOUNT_PROD }}
-          PROJECT_VAL: ${{ vars.GCP_PROJECT_ID }}
+          PROJECT_VAL: ${{ inputs.env == 'dev' && vars.GCP_PROJRCT_ID_DEV || inputs.env == 'stg' && vars.GCP_PROJRCT_ID_STG || inputs.env == 'prod' && vars.GCP_PROJRCT_ID_PROD }}
           BUCKET_OVERRIDE: ${{ vars.TF_STATE_BUCKET }}
         run: |
           [ -n "${WIF_PROVIDER_VAL}" ] || { echo "::error::Missing WIF_PROVIDER"; exit 1; }
