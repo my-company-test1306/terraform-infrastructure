@@ -61,7 +61,7 @@ jobs:
   plan:
     name: Plan (${{ inputs.env }})
     runs-on: ubuntu-latest
-    environment: production
+    environment: ${{ inputs.env }}
     permissions:
       contents: read
       id-token: write
@@ -210,7 +210,7 @@ jobs:
     needs: [plan]
     if: inputs.action == 'apply' && needs.plan.outputs.has_changes == 'true'
     runs-on: ubuntu-latest
-    environment: production
+    environment: ${{ inputs.env }}
     timeout-minutes: ${{ inputs.approval_timeout_minutes }}
     permissions:
       issues: write
@@ -282,7 +282,7 @@ jobs:
     needs: [plan, approve]
     if: inputs.action == 'apply' && needs.plan.outputs.has_changes == 'true'
     runs-on: ubuntu-latest
-    environment: production
+    environment: ${{ inputs.env }}
     permissions:
       contents: read
       id-token: write
