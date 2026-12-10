@@ -233,6 +233,8 @@ jobs:
 
       - name: Run TFLint (GCP ruleset)
         working-directory: ${{ needs.prepare.outputs.tf_root_dir }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           tflint --init --config="${GITHUB_WORKSPACE}/.tflint.hcl"
           tflint --recursive --config="${GITHUB_WORKSPACE}/.tflint.hcl"
