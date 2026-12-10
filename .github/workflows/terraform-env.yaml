@@ -135,6 +135,8 @@ jobs:
         run: |
           ENV_INPUT_DIR="${GITHUB_WORKSPACE}/${INPUTS_DIR}/${ENV_NAME}"
 
+          echo ${ENV_INPUT_DIR}
+
           VAR_ARGS=()
           while IFS= read -r -d '' tfvar_file; do
             VAR_ARGS+=("-var-file=${tfvar_file}")
