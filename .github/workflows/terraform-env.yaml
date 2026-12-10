@@ -12,7 +12,7 @@ on:
         type: string
         required: true
       target_ref:
-        description: "Git ref to checkout (empty for PR merge commit)"
+        description: "Pinned commit SHA (empty for PR merge commit)"
         type: string
         required: false
         default: ""
@@ -56,7 +56,7 @@ env:
 
 jobs:
   # ===========================================================================
-  # 1. TERRAFORM PLAN (WIF AUTH, SAVES SIGNED PLAN TO GCS)
+  # 1. TERRAFORM PLAN (WIF AUTH, SAVES PLAN TO GCS & EXPORTS SHA-256)
   # ===========================================================================
   plan:
     name: Plan (${{ inputs.env }})
@@ -79,6 +79,8 @@ jobs:
       exit_code: ${{ steps.plan.outputs.exit_code }}
       state_bucket: ${{ steps.resolve.outputs.state_bucket }}
       plan_summary_b64: ${{ steps.plan.outputs.plan_summary_b64 }}
+      plan_sha256: ${{ steps.upload_plan.outputs.plan_sha256 }}
+      plan_uploaded: ${{ steps.upload_plan.outputs.plan_uploaded }}
 
     steps:
       - name: Checkout target ref
@@ -96,18 +98,12 @@ jobs:
           PROJECT_VAL: ${{ vars.GCP_PROJECT_ID }}
           BUCKET_OVERRIDE: ${{ vars.TF_STATE_BUCKET }}
         run: |
-          [ -n "${WIF_PROVIDER_VAL}" ] || { echo "::error::Missing WIF_PROVIDER"; exit 1; }
-          [ -n "${SA_VAL}" ]           || { echo "::error::Missing WIF_SERVICE_ACCOUNT for ${ENV_NAME}"; exit 1; }
-          [ -n "${PROJECT_VAL}" ]      || { echo "::error::Missing GCP_PROJECT_ID"; exit 1; }
-      
+          [ -n "${WIF_PROVIDER_VAL}" ] || { echo "::error::Missing variable WIF_PROVIDER for '${ENV_NAME}'"; exit 1; }
+          [ -n "${SA_VAL}" ]           || { echo "::error::Missing environment variable WIF_SERVICE_ACCOUNT for '${ENV_NAME}'"; exit 1; }
+          [ -n "${PROJECT_VAL}" ]      || { echo "::error::Missing environment variable GCP_PROJECT_ID for '${ENV_NAME}'"; exit 1; }
+
           STATE_BUCKET="${BUCKET_OVERRIDE:-tf-state-1306-${ENV_NAME}}"
-      
-          {
-            echo "wif_provider=${WIF_PROVIDER_VAL}"
-            echo "service_account=${SA_VAL}"
-            echo "project_id=${PROJECT_VAL}"
-            echo "state_bucket=${STATE_BUCKET}"
-          } >> "$GITHUB_OUTPUT"
+          echo "state_bucket=${STATE_BUCKET}" >> "$GITHUB_OUTPUT"
 
       - name: Authenticate to GCP via WIF
         uses: google-github-actions/auth@v3 # Pin to full commit SHA in production
@@ -134,8 +130,6 @@ jobs:
           REFRESH_ONLY: ${{ inputs.refresh_only }}
         run: |
           ENV_INPUT_DIR="${GITHUB_WORKSPACE}/${INPUTS_DIR}/${ENV_NAME}"
-
-          echo ${ENV_INPUT_DIR}
 
           VAR_ARGS=()
           while IFS= read -r -d '' tfvar_file; do
@@ -194,16 +188,21 @@ jobs:
             echo "</details>"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload signed plan binary to GCS
+      - name: Upload plan binary to GCS
+        id: upload_plan
         if: inputs.action == 'apply' && steps.plan.outputs.has_changes == 'true'
         env:
           ENV_NAME: ${{ inputs.env }}
           STATE_BUCKET: ${{ steps.resolve.outputs.state_bucket }}
           RUN_ID: ${{ github.run_id }}
         run: |
-          sha256sum tfplan.bin > tfplan.bin.sha256
-          gcloud storage cp tfplan.bin tfplan.bin.sha256 \
-            "gs://${STATE_BUCKET}/tfplans/${RUN_ID}/${ENV_NAME}/"
+          PLAN_SHA256=$(sha256sum tfplan.bin | awk '{print $1}')
+          gcloud storage cp tfplan.bin \
+            "gs://${STATE_BUCKET}/tfplans/${RUN_ID}/${ENV_NAME}/tfplan.bin"
+          {
+            echo "plan_sha256=${PLAN_SHA256}"
+            echo "plan_uploaded=true"
+          } >> "$GITHUB_OUTPUT"
 
   # ===========================================================================
   # 2. ISSUE-BASED APPROVAL GATE (NO CLOUD CREDENTIALS)
@@ -227,13 +226,14 @@ jobs:
           PROJECT_VAL: ${{ vars.GCP_PROJECT_ID }}
           STATE_BUCKET: ${{ needs.plan.outputs.state_bucket }}
           PLAN_B64: ${{ needs.plan.outputs.plan_summary_b64 }}
+          PLAN_SHA256: ${{ needs.plan.outputs.plan_sha256 }}
           RUN_URL: "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
           ACTOR: ${{ github.actor }}
-          SHA: ${{ github.sha }}
+          SHA: ${{ inputs.target_ref || github.sha }}
         run: |
           ENV_UPPER="${ENV_NAME^^}"
           if [ -z "${APPROVERS_VAL}" ]; then
-            echo "::error::Missing repository variable APPROVERS_${ENV_UPPER}"
+            echo "::error::Missing environment variable APPROVERS for '${ENV_NAME}'"
             exit 1
           fi
           echo "approvers=${APPROVERS_VAL}" >> "$GITHUB_OUTPUT"
@@ -248,6 +248,7 @@ jobs:
             echo "| **State Bucket** | \`gs://${STATE_BUCKET}\` |"
             echo "| **Requested By** | @${ACTOR} |"
             echo "| **Commit** | \`${SHA}\` |"
+            echo "| **Plan SHA-256** | \`${PLAN_SHA256}\` |"
             echo "| **Workflow Run** | [View Full Logs](${RUN_URL}) |"
             echo ""
             echo "### How to Respond"
@@ -325,12 +326,17 @@ jobs:
         env:
           ENV_NAME: ${{ inputs.env }}
           STATE_BUCKET: ${{ needs.plan.outputs.state_bucket }}
+          EXPECTED_SHA256: ${{ needs.plan.outputs.plan_sha256 }}
           RUN_ID: ${{ github.run_id }}
         run: |
+          if [ -z "${EXPECTED_SHA256}" ]; then
+            echo "::error::Missing plan_sha256 from plan job."
+            exit 1
+          fi
           gcloud storage cp \
             "gs://${STATE_BUCKET}/tfplans/${RUN_ID}/${ENV_NAME}/tfplan.bin" \
-            "gs://${STATE_BUCKET}/tfplans/${RUN_ID}/${ENV_NAME}/tfplan.bin.sha256" .
-          sha256sum -c tfplan.bin.sha256
+            tfplan.bin
+          echo "${EXPECTED_SHA256}  tfplan.bin" | sha256sum -c -
 
       - name: Terraform Init & Apply saved plan
         env:
@@ -341,17 +347,36 @@ jobs:
             -backend-config="prefix=${TF_STATE_PREFIX}"
           terraform apply -input=false -no-color -lock-timeout=5m tfplan.bin
 
-      - name: Cleanup plan binary from GCS
-        if: always()
+  # ===========================================================================
+  # 4. CLEANUP SAVED PLAN FROM GCS (RUNS ON SUCCESS, DENIAL, TIMEOUT OR CANCEL)
+  # ===========================================================================
+  cleanup:
+    name: Cleanup Plan (${{ inputs.env }})
+    needs: [plan, approve, apply]
+    if: always() && needs.plan.outputs.plan_uploaded == 'true'
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.env }}
+    permissions:
+      id-token: write
+
+    steps:
+      - name: Authenticate to GCP via WIF
+        uses: google-github-actions/auth@v3 # Pin to full commit SHA in production
+        with:
+          workload_identity_provider: ${{ vars.WIF_PROVIDER }}
+          service_account: ${{ vars.WIF_SERVICE_ACCOUNT }}
+          project_id: ${{ vars.GCP_PROJECT_ID }}
+
+      - name: Set up Cloud SDK
+        uses: google-github-actions/setup-gcloud@v3 # Pin to full commit SHA in production
+
+      - name: Delete plan binary from GCS
         env:
           ENV_NAME: ${{ inputs.env }}
           STATE_BUCKET: ${{ needs.plan.outputs.state_bucket }}
           RUN_ID: ${{ github.run_id }}
         run: |
-          for obj in \
-            "gs://${STATE_BUCKET}/tfplans/${RUN_ID}/${ENV_NAME}/tfplan.bin" \
-            "gs://${STATE_BUCKET}/tfplans/${RUN_ID}/${ENV_NAME}/tfplan.bin.sha256"; do
-            if gcloud storage ls "${obj}" >/dev/null 2>&1; then
-              gcloud storage rm "${obj}"
-            fi
-          done
+          PLAN_OBJ="gs://${STATE_BUCKET}/tfplans/${RUN_ID}/${ENV_NAME}/tfplan.bin"
+          if gcloud storage ls "${PLAN_OBJ}" >/dev/null 2>&1; then
+            gcloud storage rm "${PLAN_OBJ}"
+          fi
