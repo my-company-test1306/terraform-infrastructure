@@ -208,7 +208,7 @@ jobs:
           terraform_wrapper: false
 
       - name: Check Terraform formatting
-        run: terraform fmt -check -recursive -diff
+        run: terraform fmt -check -recursive -diff "${TF_ROOT_DIR}"
 
       - name: Validate root module syntax
         working-directory: ${{ needs.prepare.outputs.tf_root_dir }}
