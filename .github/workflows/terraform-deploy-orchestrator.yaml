@@ -84,7 +84,7 @@ jobs:
         uses: actions/checkout@v7 # Pin to full 40-char commit SHA in production
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.branch || '' }}
-          fetch-depth: ${{ github.event_name == 'pull_request' && 0 || 1 }}
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Resolve environment range and enforce guardrails
