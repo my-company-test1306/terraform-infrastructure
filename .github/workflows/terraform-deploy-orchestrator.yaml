@@ -80,9 +80,10 @@ jobs:
       tf_inputs_dir: ${{ steps.calc.outputs.tf_inputs_dir }}
 
     steps:
-      - name: Checkout workflow ref
+      - name: Checkout target ref
         uses: actions/checkout@v7 # Pin to full 40-char commit SHA in production
         with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.branch || '' }}
           fetch-depth: ${{ github.event_name == 'pull_request' && 0 || 1 }}
           persist-credentials: false
 
@@ -130,6 +131,7 @@ jobs:
                       if f.startswith(f"{tf_inputs_dir}/{env_name}/"):
                           touched.add(env_name)
 
+              # Change touched.add("dev") to touched.update(order) once stg/prod are active
               if root_changed or not touched:
                   touched.add("dev")
               selected = [e for e in order if e in touched]
@@ -137,7 +139,7 @@ jobs:
               start_env = os.environ["INPUT_START_ENV"]
               end_env = os.environ["INPUT_END_ENV"]
               action = os.environ["INPUT_ACTION"]
-              target_ref = os.environ["INPUT_BRANCH"].strip()
+              input_branch = os.environ["INPUT_BRANCH"].strip()
               confirm_prod = os.environ.get("INPUT_CONFIRM_PROD", "").strip()
 
               si, ei = order.index(start_env), order.index(end_env)
@@ -146,7 +148,7 @@ jobs:
               selected = order[si : ei + 1]
 
               if action == "apply":
-                  if git_ref != "refs/heads/main" or target_ref != "main":
+                  if git_ref != "refs/heads/main" or input_branch != "main":
                       sys.exit(
                           "Guardrail blocked apply: dispatch from 'main' with branch='main'."
                       )
@@ -154,6 +156,11 @@ jobs:
                       sys.exit(
                           "Guardrail blocked prod apply: set confirm_prod_apply to 'APPLY-PROD'."
                       )
+
+              # Pin inputs.branch to an immutable 40-char commit SHA across all downstream jobs
+              target_ref = subprocess.check_output(
+                  ["git", "rev-parse", "HEAD"], text=True
+              ).strip()
 
           for env_name in selected:
               env_path = pathlib.Path(tf_inputs_dir) / env_name
@@ -173,7 +180,8 @@ jobs:
               out.write(f"tf_root_dir={tf_root_dir}\n")
               out.write(f"tf_inputs_dir={tf_inputs_dir}\n")
 
-          print(f"Promotion Sequence: {' -> '.join(selected)} | Action: {action} | TF: {tf_version}")
+          ref_display = target_ref or "PR merge commit"
+          print(f"Promotion Sequence: {' -> '.join(selected)} | Action: {action} | Ref: {ref_display} | TF: {tf_version}")
           PY
 
   # ===========================================================================
@@ -217,7 +225,7 @@ jobs:
           exit-code: "1"
 
   # ===========================================================================
-  # 3. STAGE 1 — DEV (PLAN -> ISSUE APPROVAL -> APPLY)
+  # 3. STAGE 1 — DEV (PLAN -> ISSUE APPROVAL -> APPLY -> CLEANUP)
   # ===========================================================================
   deploy_dev:
     name: Stage 1 — DEV
