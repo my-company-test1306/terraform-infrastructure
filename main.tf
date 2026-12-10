@@ -10,7 +10,7 @@ locals {
 }
 
 module "app_assets_bucket" {
-  source = "./app-bucket"
+  source = "./modules/app-bucket"
 
   project_id        = var.project_id
   bucket_name       = "${var.app_prefix}-${var.environment}-assets"
