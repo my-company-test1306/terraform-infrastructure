@@ -189,7 +189,7 @@ jobs:
       - name: Validate root module syntax
         working-directory: ${{ needs.prepare.outputs.tf_root_dir }}
         run: |
-          terraform init -backend=false -input=false
+          terraform init -backend=false -input=false -lockfile=readonly
           terraform validate
 
       - name: Setup TFLint
@@ -296,6 +296,6 @@ jobs:
       tf_root_dir: ${{ needs.prepare.outputs.tf_root_dir }}
       tf_inputs_dir: ${{ needs.prepare.outputs.tf_inputs_dir }}
       refresh_only: ${{ inputs.refresh_only || false }}
-      min_approvals: 1         # Increase to 2+ in multi-engineer orgs
-      exclude_initiator: false # Set true for strict four-eyes prod control
+      min_approvals: 2
+      exclude_initiator: true
       approval_timeout_minutes: 180
