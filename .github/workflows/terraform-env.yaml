@@ -92,15 +92,16 @@ jobs:
         env:
           ENV_NAME: ${{ inputs.env }}
           WIF_PROVIDER_VAL: ${{ vars.WIF_PROVIDER }}
-          SA_VAL: ${{ vars.WIF_SERVICE_ACCOUNT }}
+          SA_VAL: ${{ inputs.env == 'dev' && vars.WIF_SERVICE_ACCOUNT_DEV || inputs.env == 'stg' && vars.WIF_SERVICE_ACCOUNT_STG || inputs.env == 'prod' && vars.WIF_SERVICE_ACCOUNT_PROD }}
           PROJECT_VAL: ${{ vars.GCP_PROJECT_ID }}
           BUCKET_OVERRIDE: ${{ vars.TF_STATE_BUCKET }}
         run: |
           [ -n "${WIF_PROVIDER_VAL}" ] || { echo "::error::Missing WIF_PROVIDER"; exit 1; }
-          [ -n "${SA_VAL}" ]           || { echo "::error::Missing WIF_SERVICE_ACCOUNT"; exit 1; }
+          [ -n "${SA_VAL}" ]           || { echo "::error::Missing WIF_SERVICE_ACCOUNT for ${ENV_NAME}"; exit 1; }
           [ -n "${PROJECT_VAL}" ]      || { echo "::error::Missing GCP_PROJECT_ID"; exit 1; }
-
+      
           STATE_BUCKET="${BUCKET_OVERRIDE:-tf-state-1306-${ENV_NAME}}"
+      
           {
             echo "wif_provider=${WIF_PROVIDER_VAL}"
             echo "service_account=${SA_VAL}"
