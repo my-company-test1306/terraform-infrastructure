@@ -48,6 +48,10 @@ on:
         type: number
         required: false
         default: 120
+    secrets:
+      INFRACOST_API_KEY:
+        description: "Optional Infracost API key for plan cost estimates"
+        required: false
 
 permissions: {}
 
