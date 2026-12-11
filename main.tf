@@ -25,7 +25,7 @@ resource "google_cloud_run_v2_job" "default" {
   name                = "my-cloud-run-job"
   location            = "us-central1"
   deletion_protection = false # Set to true in production
-  project             = var.project
+  project             = var.project_id
 
   template {
     template {
