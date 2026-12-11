@@ -20,3 +20,18 @@ module "app_assets_bucket" {
   retained_versions = var.retained_versions
   labels            = local.common_labels
 }
+
+resource "google_cloud_run_v2_job" "default" {
+  name                = "my-cloud-run-job"
+  location            = "us-central1"
+  deletion_protection = false # Set to true in production
+  project             = var.project
+
+  template {
+    template {
+      containers {
+        image = "us-docker.pkg.dev/cloudrun/container/job:latest"
+      }
+    }
+  }
+}
