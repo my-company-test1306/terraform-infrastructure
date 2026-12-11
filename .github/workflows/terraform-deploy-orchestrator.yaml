@@ -238,6 +238,8 @@ jobs:
       min_approvals: 1
       exclude_initiator: false
       approval_timeout_minutes: 60
+    secrets:
+      INFRACOST_API_KEY: ${{ secrets.INFRACOST_API_KEY }}
 
   # ===========================================================================
   # 4. STAGE 2 — STG (STARTS ONLY AFTER DEV COMPLETES OR IS SKIPPED)
@@ -268,6 +270,8 @@ jobs:
       min_approvals: 1
       exclude_initiator: false # Set true once multiple reviewers are active
       approval_timeout_minutes: 120
+    secrets:
+      INFRACOST_API_KEY: ${{ secrets.INFRACOST_API_KEY }}
 
   # ===========================================================================
   # 5. STAGE 3 — PROD (STARTS ONLY AFTER STG COMPLETES OR IS SKIPPED)
@@ -299,3 +303,5 @@ jobs:
       min_approvals: 2
       exclude_initiator: true
       approval_timeout_minutes: 180
+    secrets:
+      INFRACOST_API_KEY: ${{ secrets.INFRACOST_API_KEY }}

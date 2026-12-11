@@ -126,7 +126,9 @@ Add `INFRACOST_API_KEY` as a **secret** in each environment to enable
 Infracost. It is optional: without it, policy/security checks still run and
 the plan summary records that the cost estimate was skipped. Obtain the key
 from Infracost; never commit it to the repository or place it in a `.tfvars`
-file.
+file. The deployment orchestrator explicitly forwards this secret to the
+reusable environment workflow, where the matching GitHub environment is
+selected for the plan job.
 
 Configure GitHub environment protection rules as appropriate for your
 organization. The deployment workflow also uses GitHub issues for an
