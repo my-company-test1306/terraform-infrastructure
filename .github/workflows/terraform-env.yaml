@@ -195,6 +195,22 @@ jobs:
           cp tfplan.bin tfplan
           terraform show -json tfplan.bin > tfplan.json
 
+      - name: Install Conftest
+        if: steps.plan.outputs.has_changes == 'true'
+        env:
+          CONFTEST_VERSION: "0.71.1"
+          CONFTEST_SHA256: "c3f6b2a753bd56e377a1e51a95ae3e057f926f2e9139f7d5b5dfbbaf810f7985"
+        run: |
+          ARCHIVE="conftest_${CONFTEST_VERSION}_Linux_x86_64.tar.gz"
+          curl -sSfL "https://github.com/open-policy-agent/conftest/releases/download/v${CONFTEST_VERSION}/${ARCHIVE}" -o /tmp/conftest.tar.gz
+          echo "${CONFTEST_SHA256}  /tmp/conftest.tar.gz" | sha256sum --check
+          tar -xzf /tmp/conftest.tar.gz -C /tmp conftest
+          sudo install -m 0755 /tmp/conftest /usr/local/bin/conftest
+
+      - name: Evaluate Terraform plan with OPA policies
+        if: steps.plan.outputs.has_changes == 'true'
+        run: conftest test tfplan.json --policy "${GITHUB_WORKSPACE}/policy"
+
       - name: Scan resolved plan with Trivy
         if: steps.plan.outputs.has_changes == 'true'
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -215,6 +231,32 @@ jobs:
           compact: true
           quiet: true
           soft_fail: ${{ inputs.env == 'dev' }} # Warn in dev, block stg & prod
+
+      - name: Check Infracost configuration
+        id: infracost
+        env:
+          INFRACOST_API_KEY: ${{ secrets.INFRACOST_API_KEY }}
+        run: |
+          if [ -n "${INFRACOST_API_KEY}" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup Infracost
+        if: steps.plan.outputs.has_changes == 'true' && steps.infracost.outputs.enabled == 'true'
+        uses: infracost/actions/setup@e9d6e6cd65e168e76b0de50ff9957d2fe8bb1832 # v3
+        with:
+          api-key: ${{ secrets.INFRACOST_API_KEY }}
+          version: 0.10.x
+
+      - name: Estimate Terraform costs
+        if: steps.plan.outputs.has_changes == 'true' && steps.infracost.outputs.enabled == 'true'
+        run: infracost breakdown --path=tfplan.json --format=table | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Explain skipped cost estimate
+        if: steps.plan.outputs.has_changes == 'true' && steps.infracost.outputs.enabled != 'true'
+        run: echo "Infracost estimate skipped. Add the INFRACOST_API_KEY secret to the '${{ inputs.env }}' GitHub environment to enable cost estimates." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Remove local temporary plan files
         if: always()
